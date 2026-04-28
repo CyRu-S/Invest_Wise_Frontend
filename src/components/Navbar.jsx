@@ -14,6 +14,14 @@ import {
   Menu,
   X,
 } from 'lucide-react';
+import SkyToggle from './ui/sky-toggle';
+import { prefetchRouteSessionData } from '../services/appDataCache';
+
+function maskName(name) {
+  if (!name) return '';
+  const visible = name.slice(0, 5);
+  return visible + '*****';
+}
 
 const navItems = {
   common: [
@@ -36,7 +44,7 @@ const navItems = {
   ],
 };
 
-export default function Navbar() {
+export default function Navbar({ theme, onToggleTheme }) {
   const { user, isAuthenticated, logout, hasRole } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -72,6 +80,10 @@ export default function Navbar() {
     ...(hasRole('ADMIN') ? navItems.ADMIN : []),
   ];
 
+  const handleLinkWarmup = (path) => {
+    prefetchRouteSessionData(path, user?.role);
+  };
+
   return (
     <nav className="navbar" id="main-navbar">
       <div className="navbar-inner">
@@ -93,6 +105,8 @@ export default function Navbar() {
                 key={item.name}
                 to={item.path}
                 className={`tubelight-tab${isActive ? ' active' : ''}`}
+                onMouseEnter={() => handleLinkWarmup(item.path)}
+                onFocus={() => handleLinkWarmup(item.path)}
               >
                 <span className="tubelight-tab-text">{item.name}</span>
                 <span className="tubelight-tab-icon">
@@ -122,9 +136,14 @@ export default function Navbar() {
         </div>
 
         <div className="navbar-user navbar-desktop-user">
+          <SkyToggle
+            checked={theme === 'dark'}
+            onChange={onToggleTheme}
+            ariaLabel={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+          />
           <span className="user-badge">{user?.role}</span>
           <span style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
-            {user?.fullName}
+            {maskName(user?.fullName)}
           </span>
           <button className="btn btn-ghost btn-sm" onClick={handleLogout} id="logout-btn">
             <LogOut size={14} />
@@ -133,6 +152,12 @@ export default function Navbar() {
         </div>
 
         <div className="navbar-mobile-controls">
+          <SkyToggle
+            checked={theme === 'dark'}
+            onChange={onToggleTheme}
+            ariaLabel={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+            size="compact"
+          />
           <span className="user-badge navbar-mobile-role">{user?.role}</span>
           <button
             type="button"
@@ -159,7 +184,7 @@ export default function Navbar() {
               <div className="navbar-mobile-panel__identity">
                 <span className="user-badge">{user?.role}</span>
                 <div>
-                  <p className="navbar-mobile-panel__name">{user?.fullName}</p>
+                  <p className="navbar-mobile-panel__name">{maskName(user?.fullName)}</p>
                   <p className="navbar-mobile-panel__label">Signed in workspace</p>
                 </div>
               </div>
@@ -175,6 +200,8 @@ export default function Navbar() {
                     key={item.name}
                     to={item.path}
                     className={`navbar-mobile-link${isActive ? ' active' : ''}`}
+                    onMouseEnter={() => handleLinkWarmup(item.path)}
+                    onFocus={() => handleLinkWarmup(item.path)}
                   >
                     <span className="navbar-mobile-link__icon">
                       <Icon size={17} strokeWidth={2.3} />

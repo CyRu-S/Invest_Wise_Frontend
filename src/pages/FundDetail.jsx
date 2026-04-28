@@ -25,6 +25,14 @@ import { MagicBentoCard, MagicBentoGrid } from '../components/MagicBentoGrid';
 import { useAuth } from '../context/AuthContext';
 import './FundPages.css';
 import api from '../services/api';
+import {
+  readSessionCache,
+  removeSessionCache,
+  sessionCacheKeys,
+  writeSessionCache,
+} from '../services/sessionCache';
+
+const FUND_DETAIL_TTL_MS = 5 * 60 * 1000;
 
 function formatCurrency(value, fallback = 'N/A') {
   if (value === null || value === undefined || value === '') return fallback;
@@ -122,11 +130,39 @@ export default function FundDetail() {
   const [message, setMessage] = useState({ type: '', text: '' });
 
   useEffect(() => {
+    let isActive = true;
+    const cacheKey = sessionCacheKeys.fundDetail(id);
+    const cachedFund = readSessionCache(cacheKey, { ttlMs: FUND_DETAIL_TTL_MS });
+
+    if (cachedFund) {
+      setFund(cachedFund);
+      setLoading(false);
+      return () => {
+        isActive = false;
+      };
+    }
+
     api
-      .get(`/funds/public/${id}`)
-      .then((response) => setFund(response.data))
-      .catch(() => navigate('/funds'))
-      .finally(() => setLoading(false));
+      .get(`/mf/${id}`)
+      .then((response) => {
+        if (!isActive) return;
+        setFund(response.data);
+        writeSessionCache(cacheKey, response.data);
+      })
+      .catch(() => {
+        if (isActive) {
+          navigate('/funds');
+        }
+      })
+      .finally(() => {
+        if (isActive) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      isActive = false;
+    };
   }, [id, navigate]);
 
   const handleBuy = async () => {
@@ -146,9 +182,10 @@ export default function FundDetail() {
 
     try {
       const response = await api.post('/transactions/buy', {
-        fundId: Number(id),
+        fundId: Number(fund.localFundId || fund.id),
         amount: investmentAmount,
       });
+      removeSessionCache(sessionCacheKeys.investorBundle);
       setMessage({ type: 'success', text: response.data.message });
       setBuyAmount('');
     } catch (error) {
@@ -191,8 +228,8 @@ export default function FundDetail() {
   const minimumInvestment = Number(fund.minInvestment || 0);
   const belowMinimum = minimumInvestment && investmentAmount > 0 && investmentAmount < minimumInvestment;
   const isInvestor = hasRole('INVESTOR');
-  const chartGradientId = `fund-chart-fill-${fund.id}`;
-  const chartStrokeId = `fund-chart-stroke-${fund.id}`;
+  const chartGradientId = `fund-chart-fill-${fund.schemeCode || fund.id}`;
+  const chartStrokeId = `fund-chart-stroke-${fund.schemeCode || fund.id}`;
   const quickAmounts = [5000, 10000, 25000];
 
   return (
@@ -216,8 +253,8 @@ export default function FundDetail() {
           <h1>{fund.fundName}</h1>
           <p>{fund.description || 'A diversified mutual fund strategy built for disciplined long-term investing.'}</p>
           <div className="fund-hero__chips">
-            <span className="fund-chip">Ticker {fund.tickerSymbol}</span>
-            <span className="fund-chip">Managed by {fund.fundManager || 'In-house team'}</span>
+            <span className="fund-chip">Code {fund.schemeCode || fund.tickerSymbol}</span>
+            <span className="fund-chip">Managed by {fund.fundManager || fund.fundHouse || 'Fund house data unavailable'}</span>
           </div>
         </div>
 
@@ -256,7 +293,7 @@ export default function FundDetail() {
               <Sparkles size={15} />
               Fund snapshot
             </span>
-            <span className="fund-detail-card__ticker">{fund.tickerSymbol}</span>
+            <span className="fund-detail-card__ticker">{fund.tickerSymbol || fund.schemeCode}</span>
           </div>
 
           <div className="fund-detail-card__headline">
@@ -276,7 +313,7 @@ export default function FundDetail() {
           <div className="fund-detail-card__overview-grid">
             <div>
               <span className="fund-detail-card__label">Manager</span>
-              <strong>{fund.fundManager || 'In-house team'}</strong>
+              <strong>{fund.fundManager || fund.fundHouse || 'Unavailable'}</strong>
             </div>
             <div>
               <span className="fund-detail-card__label">Risk outlook</span>
@@ -364,7 +401,7 @@ export default function FundDetail() {
           <div className="fund-detail-card__stack">
             <div>
               <span className="fund-detail-card__label">Ticker</span>
-              <strong>{fund.tickerSymbol}</strong>
+              <strong>{fund.tickerSymbol || fund.schemeCode}</strong>
             </div>
             <div>
               <span className="fund-detail-card__label">Category</span>
@@ -372,7 +409,7 @@ export default function FundDetail() {
             </div>
             <div>
               <span className="fund-detail-card__label">Manager</span>
-              <strong>{fund.fundManager || 'In-house team'}</strong>
+              <strong>{fund.fundManager || fund.fundHouse || 'Unavailable'}</strong>
             </div>
             <div>
               <span className="fund-detail-card__label">Expense ratio</span>
@@ -525,7 +562,7 @@ export default function FundDetail() {
             <button
               className="btn btn-success btn-lg fund-invest__button"
               onClick={handleBuy}
-              disabled={!investmentAmount || investmentAmount <= 0 || belowMinimum}
+              disabled={!fund.localFundId || !investmentAmount || investmentAmount <= 0 || belowMinimum}
             >
               Invest in Fund
               <ArrowUpRight size={16} />

@@ -28,6 +28,11 @@ import { useAuth } from '../context/AuthContext';
 import { MagicBentoCard, MagicBentoGrid } from '../components/MagicBentoGrid';
 import './DashboardPage.css';
 import api from '../services/api';
+import { readSessionCache, sessionCacheKeys, writeSessionCache } from '../services/sessionCache';
+
+const PUBLIC_FUNDS_TTL_MS = 5 * 60 * 1000;
+const INVESTOR_BUNDLE_TTL_MS = 2 * 60 * 1000;
+const ADMIN_STATS_TTL_MS = 60 * 1000;
 
 function formatCurrency(value) {
   if (value === null || value === undefined || value === '') return '₹2,50,000';
@@ -144,7 +149,7 @@ function RiskRing({ score, size = 70, strokeWidth = 5 }) {
         cy={size / 2}
         r={radius}
         fill="none"
-        stroke="rgba(99, 102, 241, 0.12)"
+        stroke="var(--dashboard-ring-track)"
         strokeWidth={strokeWidth}
       />
       <circle
@@ -170,7 +175,7 @@ function RiskRing({ score, size = 70, strokeWidth = 5 }) {
         y="50%"
         textAnchor="middle"
         dy="0.35em"
-        fill="#f8fafc"
+        fill="var(--dashboard-ring-text)"
         fontSize="0.85rem"
         fontWeight="700"
       >
@@ -329,15 +334,15 @@ function InvestorDashboard({ user, profile, funds, holdings, transactions, topPe
                   </linearGradient>
                 </defs>
                 <CartesianGrid stroke="rgba(148,163,184,0.08)" vertical={false} />
-                <XAxis dataKey="month" tick={{ fill: '#94a3b8', fontSize: 12 }} axisLine={false} tickLine={false} />
-                <YAxis tickFormatter={formatCompactCurrency} tick={{ fill: '#94a3b8', fontSize: 12 }} axisLine={false} tickLine={false} width={80} />
+                <XAxis dataKey="month" tick={{ fill: 'var(--dashboard-chart-axis)', fontSize: 12 }} axisLine={false} tickLine={false} />
+                <YAxis tickFormatter={formatCompactCurrency} tick={{ fill: 'var(--dashboard-chart-axis)', fontSize: 12 }} axisLine={false} tickLine={false} width={80} />
                 <Tooltip
                   formatter={(value) => formatChartCurrency(value)}
                   contentStyle={{
-                    background: 'rgba(15, 23, 42, 0.94)',
-                    border: '1px solid rgba(148,163,184,0.16)',
+                    background: 'var(--dashboard-tooltip-bg)',
+                    border: '1px solid var(--dashboard-tooltip-border)',
                     borderRadius: 16,
-                    color: '#f8fafc',
+                    color: 'var(--dashboard-tooltip-text)',
                   }}
                 />
                 <Area
@@ -371,17 +376,17 @@ function InvestorDashboard({ user, profile, funds, holdings, transactions, topPe
                     type="category"
                     dataKey="category"
                     width={120}
-                    tick={{ fill: '#cbd5e1', fontSize: 12 }}
+                    tick={{ fill: 'var(--dashboard-chart-label)', fontSize: 12 }}
                     axisLine={false}
                     tickLine={false}
                   />
                   <Tooltip
                     formatter={(value) => formatChartCurrency(value)}
                     contentStyle={{
-                      background: 'rgba(15, 23, 42, 0.94)',
-                      border: '1px solid rgba(148,163,184,0.16)',
+                      background: 'var(--dashboard-tooltip-bg)',
+                      border: '1px solid var(--dashboard-tooltip-border)',
                       borderRadius: 16,
-                      color: '#f8fafc',
+                      color: 'var(--dashboard-tooltip-text)',
                     }}
                   />
                   <Bar dataKey="amount" radius={[0, 12, 12, 0]} fill="#34d399" />
@@ -473,7 +478,7 @@ function AdvisorDashboard({ user, funds, topPerformer, categoryCount }) {
         summaryItems={[
           { label: 'Role', value: 'Financial advisor', tone: 'indigo' },
           { label: 'Tracked funds', value: funds.length, tone: 'violet', note: `${categoryCount} categories` },
-          { label: 'Top momentum', value: topPerformer?.tickerSymbol || 'Waiting', tone: 'emerald' },
+          { label: 'Top momentum', value: topPerformer?.tickerSymbol || topPerformer?.schemeCode || 'Waiting', tone: 'emerald' },
           { label: 'Client tools', value: 'Research ready', tone: 'amber' },
         ]}
       />
@@ -510,7 +515,7 @@ function AdvisorDashboard({ user, funds, topPerformer, categoryCount }) {
           <div className="dashboard-bento__metrics">
             <DashboardMetricTile label="Tracked funds" value={funds.length} tone="indigo" />
             <DashboardMetricTile label="Categories" value={categoryCount} tone="violet" />
-            <DashboardMetricTile label="Best momentum" value={topPerformer?.tickerSymbol || 'N/A'} tone="emerald" />
+            <DashboardMetricTile label="Best momentum" value={topPerformer?.tickerSymbol || topPerformer?.schemeCode || 'N/A'} tone="emerald" />
             <DashboardMetricTile label="Workflow" value="Research first" tone="amber" />
           </div>
           <div className="dashboard-bento__cta-row">
@@ -533,7 +538,7 @@ function AnalystDashboard({ user, funds, topPerformer, categoryCount }) {
         summaryItems={[
           { label: 'Total funds', value: funds.length, tone: 'indigo' },
           { label: 'Categories tracked', value: categoryCount, tone: 'violet' },
-          { label: 'Top performer', value: topPerformer?.tickerSymbol || 'Waiting', tone: 'emerald' },
+          { label: 'Top performer', value: topPerformer?.tickerSymbol || topPerformer?.schemeCode || 'Waiting', tone: 'emerald' },
           { label: 'Research mode', value: 'Active', tone: 'amber' },
         ]}
       />
@@ -570,7 +575,7 @@ function AnalystDashboard({ user, funds, topPerformer, categoryCount }) {
           <div className="dashboard-bento__metrics">
             <DashboardMetricTile label="Universe" value={`${funds.length} funds`} tone="indigo" />
             <DashboardMetricTile label="Categories" value={`${categoryCount} tracked`} tone="violet" />
-            <DashboardMetricTile label="Momentum lead" value={topPerformer?.tickerSymbol || 'N/A'} tone="emerald" />
+            <DashboardMetricTile label="Momentum lead" value={topPerformer?.tickerSymbol || topPerformer?.schemeCode || 'N/A'} tone="emerald" />
             <DashboardMetricTile label="Data state" value="Pipeline active" tone="amber" />
           </div>
           <div className="dashboard-bento__cta-row">
@@ -660,26 +665,80 @@ export default function Dashboard() {
   const [holdings, setHoldings] = useState([]);
 
   useEffect(() => {
-    api.get('/funds/public').then((response) => setFunds(response.data)).catch(() => {});
+    let isActive = true;
+    const publicFundParams = { limit: 24 };
+    const cachedFunds = readSessionCache(sessionCacheKeys.publicFunds(publicFundParams), {
+      ttlMs: PUBLIC_FUNDS_TTL_MS,
+    });
 
-    if (hasRole('INVESTOR')) {
-      Promise.all([
-        api.get('/investor/profile'),
-        api.get('/transactions/history'),
-        api.get('/transactions/portfolio'),
-      ])
-        .then(([profileResponse, historyResponse, portfolioResponse]) => {
-          setProfile(profileResponse.data);
-          setTransactions(historyResponse.data);
-          setHoldings(portfolioResponse.data);
+    if (cachedFunds) {
+      setFunds(cachedFunds);
+    } else {
+      api
+        .get('/mf/all', { params: { limit: 24 } })
+        .then((response) => {
+          if (!isActive) return;
+          setFunds(response.data);
+          writeSessionCache(sessionCacheKeys.publicFunds(publicFundParams), response.data);
         })
         .catch(() => {});
     }
 
-    if (hasRole('ADMIN')) {
-      api.get('/admin/stats').then((response) => setStats(response.data)).catch(() => {});
+    if (hasRole('INVESTOR')) {
+      const cachedBundle = readSessionCache(sessionCacheKeys.investorBundle, {
+        ttlMs: INVESTOR_BUNDLE_TTL_MS,
+      });
+
+      if (cachedBundle) {
+        setProfile(cachedBundle.profile || null);
+        setTransactions(cachedBundle.transactions || []);
+        setHoldings(cachedBundle.holdings || []);
+      } else {
+        Promise.all([
+          api.get('/investor/profile'),
+          api.get('/transactions/history'),
+          api.get('/transactions/portfolio'),
+        ])
+          .then(([profileResponse, historyResponse, portfolioResponse]) => {
+            if (!isActive) return;
+
+            const nextBundle = {
+              profile: profileResponse.data,
+              transactions: historyResponse.data,
+              holdings: portfolioResponse.data,
+            };
+
+            setProfile(nextBundle.profile);
+            setTransactions(nextBundle.transactions);
+            setHoldings(nextBundle.holdings);
+            writeSessionCache(sessionCacheKeys.investorBundle, nextBundle);
+          })
+          .catch(() => {});
+      }
     }
 
+    if (hasRole('ADMIN')) {
+      const cachedStats = readSessionCache(sessionCacheKeys.adminStats, {
+        ttlMs: ADMIN_STATS_TTL_MS,
+      });
+
+      if (cachedStats) {
+        setStats(cachedStats);
+      } else {
+        api
+          .get('/admin/stats')
+          .then((response) => {
+            if (!isActive) return;
+            setStats(response.data);
+            writeSessionCache(sessionCacheKeys.adminStats, response.data);
+          })
+          .catch(() => {});
+      }
+    }
+
+    return () => {
+      isActive = false;
+    };
   }, [hasRole]);
 
   const currentRole = useMemo(() => {
@@ -692,6 +751,7 @@ export default function Dashboard() {
 
   const categoryCount = new Set(funds.map((fund) => fund.category).filter(Boolean)).size;
   const topPerformer = funds.reduce((best, fund) => {
+    if (fund.oneYearReturn === null || fund.oneYearReturn === undefined) return best;
     if (!best) return fund;
     return Number(fund.oneYearReturn || 0) > Number(best.oneYearReturn || 0) ? fund : best;
   }, null);

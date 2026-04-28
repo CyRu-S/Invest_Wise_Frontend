@@ -1,7 +1,10 @@
 import axios from 'axios';
 
+const explicitApiUrl = import.meta.env.VITE_API_URL?.trim();
+const productionApiUrl = 'https://invest-wise-backend.onrender.com/api';
+
 const api = axios.create({
-    baseURL: import.meta.env.VITE_API_URL || '/api',
+    baseURL: explicitApiUrl || (import.meta.env.PROD ? productionApiUrl : '/api'),
     headers: { 'Content-Type': 'application/json' }
 });
 
@@ -18,7 +21,7 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
     (response) => response,
     (error) => {
-        if (error.response?.status === 401) {
+        if (error.response?.status === 401 && localStorage.getItem('token')) {
             localStorage.removeItem('token');
             localStorage.removeItem('user');
             window.location.href = '/login';
